@@ -14,7 +14,7 @@ from __future__ import annotations
 import functools
 import importlib
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 DEFAULT_MODULE_NAME = "camera_interface"
 
@@ -63,6 +63,19 @@ def _on_off(value: bool) -> str:
 
 def _true_false(value: bool) -> str:
     return "true" if value else "false"
+
+
+def _config_values(reply: str) -> Dict[str, str]:
+    """Parse ``KEY=VALUE`` reply lines."""
+    return dict(line.split("=", 1) for line in reply.splitlines() if line)
+
+
+def _config_text(key: str, value: Any) -> str:
+    """Format one value for the config command, whose arguments split on spaces."""
+    text = ("1" if value else "0") if isinstance(value, bool) else str(value)
+    if not text or any(character.isspace() for character in text):
+        raise ValueError(f"{key}: config values must be non-empty and free of whitespace")
+    return text
 
 
 class Camerad:
@@ -207,6 +220,46 @@ class Camerad:
     def sensor(self, args: str) -> str:
         """Read or set a temperature sensor, as ``<module> <A|B|C> [...]``."""
         return self.controller_cmd("sensor", args).strip()
+
+    ### configuration memory
+
+    def config(self, key: str, *more_keys: str) -> Union[str, Dict[str, str]]:
+        """Read configuration memory keys by their ACF names.
+
+        Return the value for one key, or a dict of values for several.
+        """
+        values = _config_values(self.controller_cmd("config", " ".join((key, *more_keys))))
+        return values if more_keys else values[key]
+
+    def set_config(self, values: Optional[Mapping[str, Any]] = None,
+                   **keyword_values: Any) -> Dict[str, str]:
+        """Write configuration keys as one batch and return them as applied.
+
+        Keys containing a slash, such as ``MOD9/LVHC_V1``, need the mapping
+        form. Each affected module or subsystem is applied once, and an
+        unknown key rejects the whole batch with ``RuntimeError``. Values last
+        until the next :meth:`load`.
+        """
+        merged = {**(values or {}), **keyword_values}
+        if not merged:
+            raise ValueError("no configuration keys given")
+        pairs = " ".join(f"{key}={_config_text(key, value)}" for key, value in merged.items())
+        return _config_values(self.controller_cmd("config", pairs))
+
+    def config_list(self, pattern: str = "*") -> Dict[str, str]:
+        """Return every configuration key matching a shell glob, e.g. ``MOD9/*``."""
+        return _config_values(self.controller_cmd("config", f"list {pattern}"))
+
+    def config_diff(self) -> Dict[str, Tuple[str, str]]:
+        """Return each key whose live value differs from the ACF, as ``(file, live)``."""
+        drift = {}
+        for line in self.controller_cmd("config", "diff").splitlines():
+            if not line:
+                continue
+            live, _, file_value = line.partition("\tACF=")
+            key, _, live_value = live.partition("=")
+            drift[key] = (file_value, live_value)
+        return drift
 
     ### introspection
 

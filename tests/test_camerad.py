@@ -201,3 +201,41 @@ class TestModules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConfig(unittest.TestCase):
+    """Runtime configuration memory reads and writes."""
+
+    def test_one_key_returns_its_value(self):
+        fake = FakeCamera({"config": "LINECOUNT=512\n"})
+        self.assertEqual("512", Camerad(fake).config("LINECOUNT"))
+        self.assertEqual(("config", "LINECOUNT"), fake.calls[-1])
+
+    def test_several_keys_return_a_dict(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\nMOD9/LVHC_V2=5\n"})
+        values = Camerad(fake).config("MOD9/LVHC_V1", "MOD9/LVHC_V2")
+        self.assertEqual({"MOD9/LVHC_V1": "3.3", "MOD9/LVHC_V2": "5"}, values)
+        self.assertEqual(("config", "MOD9/LVHC_V1 MOD9/LVHC_V2"), fake.calls[-1])
+
+    def test_set_sends_one_batch(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\nLINECOUNT=512\nRAWENABLE=1\n"})
+        applied = Camerad(fake).set_config({"MOD9/LVHC_V1": 3.3}, LINECOUNT=512, RAWENABLE=True)
+        self.assertEqual(("config", "MOD9/LVHC_V1=3.3 LINECOUNT=512 RAWENABLE=1"), fake.calls[-1])
+        self.assertEqual("512", applied["LINECOUNT"])
+
+    def test_set_rejects_whitespace_and_empty_batches(self):
+        camera = Camerad(FakeCamera())
+        with self.assertRaises(ValueError):
+            camera.set_config({"MOD9/LABEL1": "two words"})
+        with self.assertRaises(ValueError):
+            camera.set_config()
+
+    def test_list_sends_the_glob(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\n"})
+        self.assertEqual({"MOD9/LVHC_V1": "3.3"}, Camerad(fake).config_list("MOD9/*"))
+        self.assertEqual(("config", "list MOD9/*"), fake.calls[-1])
+
+    def test_diff_reports_file_and_live_values(self):
+        fake = FakeCamera({"config": "SHP1=161\tACF=160\nMOD9/LABEL1=a=b\tACF=c\n"})
+        self.assertEqual({"SHP1": ("160", "161"), "MOD9/LABEL1": ("c", "a=b")},
+                         Camerad(fake).config_diff())
