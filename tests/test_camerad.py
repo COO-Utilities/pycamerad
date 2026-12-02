@@ -264,6 +264,12 @@ class TestClock(unittest.TestCase):
         self.assertFalse(Camerad(fake).clock((4, 2), on=False))
         self.assertEqual(("clock", "4 2 off"), fake.calls[-1])
 
+    def test_clock_slewrate_sends_edge_and_rate(self):
+        reply = 'MOD4 chan 1 ENABLE=1 FASTSLEWRATE=300 SLOWSLEWRATE=100 LABEL="VRstOn" (was FASTSLEW)'
+        fake = FakeCamera({"clock": reply + "\n"})
+        self.assertEqual(reply, Camerad(fake).clock_slewrate("VRstOn", fast=True, rate=300.0))
+        self.assertEqual(("clock", "VRstOn slewrate fast 300"), fake.calls[-1])
+
     def test_rejects_a_label_with_quotes(self):
         with self.assertRaises(ValueError):
             Camerad(FakeCamera()).clock('a "b"')

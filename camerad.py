@@ -236,6 +236,15 @@ class Camerad:
                       if token.startswith("ENABLE="))
         return fields["ENABLE"] == "1"
 
+    def clock_slewrate(self, channel: Union[str, Tuple[int, int]], fast: bool, rate: float) -> str:
+        """Set a clock channel's fast or slow slew rate in V/us and return camerad's reply.
+
+        The reply ends with the replaced value, which may be the name of a constant.
+        """
+        edge = "fast" if fast else "slow"
+        args = f"{_channel_text(channel)} slewrate {edge} {rate:g}"
+        return self.controller_cmd("clock", args).strip()
+
     def heater(self, args: str) -> str:
         """Read or set a heater, as ``<module> <A|B> [...]``."""
         return self.controller_cmd("heater", args).strip()

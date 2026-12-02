@@ -106,6 +106,7 @@ numbers. Writing a constant re-applies whatever uses it:
 ```python
 camera.constant("VCLK_HI", 4.5)        # CONSTANTn, then APPLYMOD for each user
 camera.clock("PhiDes Q1", on=False)    # MODm/ENABLEi of the labelled clock
+camera.clock_slewrate("PhiDes Q1", fast=True, rate=300)  # MODm/FASTSLEWRATEi, V/us
 camera.bias('"Bias Gate" 2.4')         # bias by label
 ```
 
