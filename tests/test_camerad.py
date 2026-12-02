@@ -201,3 +201,75 @@ class TestModules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConfig(unittest.TestCase):
+    """Runtime configuration memory reads and writes."""
+
+    def test_one_key_returns_its_value(self):
+        fake = FakeCamera({"config": "LINECOUNT=512\n"})
+        self.assertEqual("512", Camerad(fake).config("LINECOUNT"))
+        self.assertEqual(("config", "LINECOUNT"), fake.calls[-1])
+
+    def test_several_keys_return_a_dict(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\nMOD9/LVHC_V2=5\n"})
+        values = Camerad(fake).config("MOD9/LVHC_V1", "MOD9/LVHC_V2")
+        self.assertEqual({"MOD9/LVHC_V1": "3.3", "MOD9/LVHC_V2": "5"}, values)
+        self.assertEqual(("config", "MOD9/LVHC_V1 MOD9/LVHC_V2"), fake.calls[-1])
+
+    def test_set_sends_one_batch(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\nLINECOUNT=512\nRAWENABLE=1\n"})
+        applied = Camerad(fake).set_config({"MOD9/LVHC_V1": 3.3}, LINECOUNT=512, RAWENABLE=True)
+        self.assertEqual(("config", "MOD9/LVHC_V1=3.3 LINECOUNT=512 RAWENABLE=1"), fake.calls[-1])
+        self.assertEqual("512", applied["LINECOUNT"])
+
+    def test_set_rejects_whitespace_and_empty_batches(self):
+        camera = Camerad(FakeCamera())
+        with self.assertRaises(ValueError):
+            camera.set_config({"MOD9/LABEL1": "two words"})
+        with self.assertRaises(ValueError):
+            camera.set_config()
+
+    def test_list_sends_the_glob(self):
+        fake = FakeCamera({"config": "MOD9/LVHC_V1=3.3\n"})
+        self.assertEqual({"MOD9/LVHC_V1": "3.3"}, Camerad(fake).config_list("MOD9/*"))
+        self.assertEqual(("config", "list MOD9/*"), fake.calls[-1])
+
+    def test_constant_reads_by_name(self):
+        fake = FakeCamera({"config": "CONSTANT1=FASTSLEW=500\n"})
+        self.assertEqual("500", Camerad(fake).constant("FASTSLEW"))
+        self.assertEqual(("config", "constant FASTSLEW"), fake.calls[-1])
+
+    def test_constant_writes_by_name(self):
+        fake = FakeCamera({"config": "CONSTANT1=FASTSLEW=750\n"})
+        self.assertEqual("750", Camerad(fake).constant("FASTSLEW", 750))
+        self.assertEqual(("config", "constant FASTSLEW=750"), fake.calls[-1])
+
+    def test_diff_reports_file_and_live_values(self):
+        fake = FakeCamera({"config": "SHP1=161\tACF=160\nMOD9/LABEL1=a=b\tACF=c\n"})
+        self.assertEqual({"SHP1": ("160", "161"), "MOD9/LABEL1": ("c", "a=b")},
+                         Camerad(fake).config_diff())
+
+
+class TestClock(unittest.TestCase):
+    """Clock channel enables by label or number."""
+
+    def test_reads_by_label(self):
+        fake = FakeCamera({"clock": 'MOD4 chan 2 ENABLE=1 LABEL="PhiDes Q1"\n'})
+        self.assertTrue(Camerad(fake).clock("PhiDes Q1"))
+        self.assertEqual(("clock", '"PhiDes Q1"'), fake.calls[-1])
+
+    def test_sets_by_number(self):
+        fake = FakeCamera({"clock": 'MOD4 chan 2 ENABLE=0 LABEL="PhiDes Q1"\n'})
+        self.assertFalse(Camerad(fake).clock((4, 2), on=False))
+        self.assertEqual(("clock", "4 2 off"), fake.calls[-1])
+
+    def test_clock_slewrate_sends_edge_and_rate(self):
+        reply = 'MOD4 chan 1 ENABLE=1 FASTSLEWRATE=300 SLOWSLEWRATE=100 LABEL="VRstOn" (was FASTSLEW)'
+        fake = FakeCamera({"clock": reply + "\n"})
+        self.assertEqual(reply, Camerad(fake).clock_slewrate("VRstOn", fast=True, rate=300.0))
+        self.assertEqual(("clock", "VRstOn slewrate fast 300"), fake.calls[-1])
+
+    def test_rejects_a_label_with_quotes(self):
+        with self.assertRaises(ValueError):
+            Camerad(FakeCamera()).clock('a "b"')

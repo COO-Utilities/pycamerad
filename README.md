@@ -90,6 +90,26 @@ class TrackingCamera(Camerad):
 `raw`. `bias()`, `heater()` and `sensor()` wrap the ones a detector daemon
 reaches for most.
 
+`config()`, `set_config()`, `config_list()` and `config_diff()` read and write
+any ACF configuration key on the running controller, applying only what the
+batch touched:
+
+```python
+camera.set_config({"MOD9/LVHC_V1": 3.3}, LINECOUNT=512)
+camera.config("LINECOUNT")      # "512"
+camera.config_diff()            # {"LINECOUNT": ("516", "512"), ...}
+```
+
+Channels and constants can be addressed by their ACF names instead of key
+numbers. Writing a constant re-applies whatever uses it:
+
+```python
+camera.constant("VCLK_HI", 4.5)        # CONSTANTn, then APPLYMOD for each user
+camera.clock("PhiDes Q1", on=False)    # MODm/ENABLEi of the labelled clock
+camera.clock_slewrate("PhiDes Q1", fast=True, rate=300)  # MODm/FASTSLEWRATEi, V/us
+camera.bias('"Bias Gate" 2.4')         # bias by label
+```
+
 `read_acf()` parses an ACF into the host without writing it to the controller,
 for recovering after a restart when the controller already holds the
 configuration. Unlike `load()` it applies nothing, so the detector's power is
