@@ -100,6 +100,15 @@ camera.config("LINECOUNT")      # "512"
 camera.config_diff()            # {"LINECOUNT": ("516", "512"), ...}
 ```
 
+Channels and constants can be addressed by their ACF names instead of key
+numbers. Writing a constant re-applies whatever uses it:
+
+```python
+camera.constant("VCLK_HI", 4.5)        # CONSTANTn, then APPLYMOD for each user
+camera.clock("PhiDes Q1", on=False)    # MODm/ENABLEi of the labelled clock
+camera.bias('"Bias Gate" 2.4')         # bias by label
+```
+
 `read_acf()` parses an ACF into the host without writing it to the controller,
 for recovering after a restart when the controller already holds the
 configuration. Unlike `load()` it applies nothing, so the detector's power is

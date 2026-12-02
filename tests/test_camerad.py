@@ -235,7 +235,35 @@ class TestConfig(unittest.TestCase):
         self.assertEqual({"MOD9/LVHC_V1": "3.3"}, Camerad(fake).config_list("MOD9/*"))
         self.assertEqual(("config", "list MOD9/*"), fake.calls[-1])
 
+    def test_constant_reads_by_name(self):
+        fake = FakeCamera({"config": "CONSTANT1=FASTSLEW=500\n"})
+        self.assertEqual("500", Camerad(fake).constant("FASTSLEW"))
+        self.assertEqual(("config", "constant FASTSLEW"), fake.calls[-1])
+
+    def test_constant_writes_by_name(self):
+        fake = FakeCamera({"config": "CONSTANT1=FASTSLEW=750\n"})
+        self.assertEqual("750", Camerad(fake).constant("FASTSLEW", 750))
+        self.assertEqual(("config", "constant FASTSLEW=750"), fake.calls[-1])
+
     def test_diff_reports_file_and_live_values(self):
         fake = FakeCamera({"config": "SHP1=161\tACF=160\nMOD9/LABEL1=a=b\tACF=c\n"})
         self.assertEqual({"SHP1": ("160", "161"), "MOD9/LABEL1": ("c", "a=b")},
                          Camerad(fake).config_diff())
+
+
+class TestClock(unittest.TestCase):
+    """Clock channel enables by label or number."""
+
+    def test_reads_by_label(self):
+        fake = FakeCamera({"clock": 'MOD4 chan 2 ENABLE=1 LABEL="PhiDes Q1"\n'})
+        self.assertTrue(Camerad(fake).clock("PhiDes Q1"))
+        self.assertEqual(("clock", '"PhiDes Q1"'), fake.calls[-1])
+
+    def test_sets_by_number(self):
+        fake = FakeCamera({"clock": 'MOD4 chan 2 ENABLE=0 LABEL="PhiDes Q1"\n'})
+        self.assertFalse(Camerad(fake).clock((4, 2), on=False))
+        self.assertEqual(("clock", "4 2 off"), fake.calls[-1])
+
+    def test_rejects_a_label_with_quotes(self):
+        with self.assertRaises(ValueError):
+            Camerad(FakeCamera()).clock('a "b"')

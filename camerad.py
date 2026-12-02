@@ -70,6 +70,16 @@ def _config_values(reply: str) -> Dict[str, str]:
     return dict(line.split("=", 1) for line in reply.splitlines() if line)
 
 
+def _channel_text(channel: Union[str, Tuple[int, int]]) -> str:
+    """Format a channel as its label, quoted when it has spaces, or as ``mod chan``."""
+    if isinstance(channel, str):
+        if not channel or '"' in channel:
+            raise ValueError("a channel label must be non-empty and free of double quotes")
+        return f'"{channel}"' if any(character.isspace() for character in channel) else channel
+    module, number = channel
+    return f"{int(module)} {int(number)}"
+
+
 def _config_text(key: str, value: Any) -> str:
     """Format one value for the config command, whose arguments split on spaces."""
     text = ("1" if value else "0") if isinstance(value, bool) else str(value)
@@ -208,10 +218,23 @@ class Camerad:
     def bias(self, args: str = "") -> str:
         """Read or set a bias channel, or list them.
 
-        Takes the command's own grammar, so ``bias("9 2")`` reports a channel
-        and ``bias("list")`` reports every configured one.
+        Takes the command's own grammar, so ``bias("9 2")`` reports a channel,
+        ``bias('"Bias Gate" 2.4')`` sets one by its label, and ``bias("list")``
+        reports every configured one.
         """
         return self._camera.bias(args).strip()
+
+    def clock(self, channel: Union[str, Tuple[int, int]], on: Optional[bool] = None) -> bool:
+        """Report a clock channel's enable, or set it first when ``on`` is given.
+
+        ``channel`` is the channel's ACF label or a ``(module, channel)`` pair.
+        """
+        args = _channel_text(channel)
+        if on is not None:
+            args += f" {_on_off(on)}"
+        fields = dict(token.split("=", 1) for token in self.controller_cmd("clock", args).split()
+                      if token.startswith("ENABLE="))
+        return fields["ENABLE"] == "1"
 
     def heater(self, args: str) -> str:
         """Read or set a heater, as ``<module> <A|B> [...]``."""
@@ -245,6 +268,16 @@ class Camerad:
             raise ValueError("no configuration keys given")
         pairs = " ".join(f"{key}={_config_text(key, value)}" for key, value in merged.items())
         return _config_values(self.controller_cmd("config", pairs))
+
+    def constant(self, name: str, value: Any = None) -> str:
+        """Read an ACF constant by name, or write it first when ``value`` is given.
+
+        A write re-applies every module, or reloads the timing, that uses the
+        constant; the timing reload is refused during an exposure.
+        """
+        definition = name if value is None else f"{name}={_config_text(name, value)}"
+        reply = _config_values(self.controller_cmd("config", f"constant {definition}"))
+        return next(iter(reply.values())).partition("=")[2]
 
     def config_list(self, pattern: str = "*") -> Dict[str, str]:
         """Return every configuration key matching a shell glob, e.g. ``MOD9/*``."""
