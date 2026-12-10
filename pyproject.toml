@@ -1,10 +1,11 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pycamerad"
-version = "0.1.0"
+# Version is taken from the latest git tag (e.g. v1.0.0) by setuptools-scm.
+dynamic = ["version"]
 description = "Typed Python access to a camerad camera"
 readme = "README.md"
 license = { text = "MIT" }
@@ -26,3 +27,6 @@ dev = ["pylint", "pytest"]
 [tool.setuptools]
 packages = ["pycamerad"]
 package-dir = { pycamerad = "." }
+
+[tool.setuptools_scm]
+# Empty section enables setuptools-scm; the version comes from git tags.
