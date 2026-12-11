@@ -1,5 +1,7 @@
 # pycamerad
 
+[![TeamCity](https://img.shields.io/github/checks-status/COO-Utilities/pycamerad/main?label=TeamCity)](http://plum.caltech.edu:8112/buildConfiguration/CooUtilities_pycamerad) [![version](https://img.shields.io/github/v/tag/COO-Utilities/pycamerad?sort=semver&label=version)](https://github.com/COO-Utilities/pycamerad/tags) ![python](https://img.shields.io/badge/python-%E2%89%A53.10-blue) <!-- teamcity-status -->
+
 Typed Python access to a camerad camera, in process, with no camerad daemon and
 no text protocol in between.
 
