@@ -65,7 +65,13 @@ print(camera.basename("science"))     # -> 'science'
 print(camera.output_status())         # -> [OutputStatus(name='fits', ...)]
 ```
 
-A failed command raises `RuntimeError` carrying camerad's reason.
+A failed command raises `CameradError`, a `RuntimeError` carrying camerad's
+reason; its `command` names the command and its `messages` lists the
+`(function, message)` ERROR entries camerad logged while it ran. WARNINGs
+camerad logs are logged on the `pycamerad` logger, so the caller's logging
+level decides whether they show. `OutputStatus.last_error` reports a frame
+output failure that reached no command, such as a FITS write after `expose`
+returned.
 
 `output_status()` is a snapshot, never a barrier. The FITS writer queues and
 drops frames by design, because disk is slower than acquisition can be, so a

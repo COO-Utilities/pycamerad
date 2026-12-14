@@ -1,5 +1,6 @@
 from .camerad import (
     Camerad,
+    CameradError,
     ModuleNotAvailable,
     OutputStatus,
     controller_name,
@@ -8,6 +9,7 @@ from .camerad import (
 
 __all__ = [
     "Camerad",
+    "CameradError",
     "ModuleNotAvailable",
     "OutputStatus",
     "controller_name",

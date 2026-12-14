@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from camerad import Camerad, ModuleNotAvailable, OutputStatus  # noqa: E402
+import camerad  # noqa: E402
+from camerad import Camerad, CameradError, ModuleNotAvailable, OutputStatus  # noqa: E402
 
 
 class FakeCamera:
@@ -141,6 +142,84 @@ class TestOutput(unittest.TestCase):
             [OutputStatus(name="fits", frames_written=3, frames_dropped=1,
                           last_written="/tmp/a.fits")],
         )
+
+    def test_output_status_carries_the_last_error(self):
+        camera = FakeCamera({"output_status": [
+            {"name": "fits", "frames_written": 3, "frames_dropped": 0,
+             "last_written": "/tmp/a.fits", "last_error": "disk full"},
+        ]})
+        self.assertEqual(Camerad(camera).output_status()[0].last_error, "disk full")
+
+
+class CommandError(RuntimeError):
+    """Stands in for the extension's CommandError."""
+
+    def __init__(self, text, command, messages):
+        super().__init__(text)
+        self.command = command
+        self.messages = messages
+
+
+class Failing(FakeCamera):
+    """Fails every command with the given error."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def _record(self, name, args=""):
+        raise self.error
+
+
+class TestErrors(unittest.TestCase):
+    """Failed commands raise CameradError."""
+
+    def test_command_error_keeps_camerads_detail(self):
+        error = CommandError('load failed: opening "x.acf"', "load",
+                             [("ArchonController::load_acf", 'opening "x.acf"')])
+        with self.assertRaises(CameradError) as raised:
+            Camerad(Failing(error)).load("x.acf")
+        self.assertEqual(str(raised.exception), 'load failed: opening "x.acf"')
+        self.assertEqual(raised.exception.command, "load")
+        self.assertEqual(raised.exception.messages,
+                         [("ArchonController::load_acf", 'opening "x.acf"')])
+        self.assertIs(raised.exception.__cause__, error)
+
+    def test_plain_runtime_error_is_named_after_the_method(self):
+        with self.assertRaises(CameradError) as raised:
+            Camerad(Failing(RuntimeError("power failed: no detail"))).power(True)
+        self.assertIsInstance(raised.exception, RuntimeError)
+        self.assertEqual(raised.exception.command, "power")
+        self.assertEqual(raised.exception.messages, [])
+
+    def test_camera_is_the_unwrapped_extension_object(self):
+        camera = FakeCamera()
+        self.assertIs(Camerad(camera).camera, camera)
+
+
+class TestWarnings(unittest.TestCase):
+    """camerad's warnings reach the pycamerad logger."""
+
+    def setUp(self):
+        camerad._load_module.cache_clear()
+        self.addCleanup(camerad._load_module.cache_clear)
+
+    def test_loading_the_module_routes_its_warnings_to_the_logger(self):
+        module = mock.Mock()
+        with mock.patch("camerad.importlib.import_module", return_value=module):
+            camerad._load_module("camera_interface")
+        handler = module.set_warning_handler.call_args.args[0]
+
+        with self.assertLogs("pycamerad", "WARNING") as logs:
+            handler("Camera::make_frame_outputs", "FITS output failed to open; skipped")
+        self.assertEqual(logs.output, [
+            "WARNING:pycamerad:Camera::make_frame_outputs: FITS output failed to open; skipped",
+        ])
+
+    def test_a_build_without_the_handler_still_loads(self):
+        module = mock.Mock(spec=["Camera"])
+        with mock.patch("camerad.importlib.import_module", return_value=module):
+            self.assertIs(camerad._load_module("camera_interface"), module)
 
 
 class TestBuildIdentity(unittest.TestCase):
