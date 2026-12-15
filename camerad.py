@@ -13,14 +13,57 @@ from __future__ import annotations
 
 import functools
 import importlib
+import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 DEFAULT_MODULE_NAME = "camera_interface"
+
+# Fixed rather than __name__, which differs between the installed package and a checkout
+logger = logging.getLogger("pycamerad")
 
 
 class ModuleNotAvailable(RuntimeError):
     """Raised when the camera_interface extension cannot be imported."""
+
+
+class CameradError(RuntimeError):
+    """A camerad command failed.
+
+    The text carries camerad's reason. ``command`` names the command and
+    ``messages`` lists the ``(function, message)`` ERROR entries camerad
+    logged while it ran.
+    """
+
+    def __init__(self, text: str, command: str = "",
+                 messages: Iterable[Tuple[str, str]] = ()) -> None:
+        super().__init__(text)
+        self.command = command
+        self.messages = list(messages)
+
+
+class _RaisingCameradError:  # pylint: disable=too-few-public-methods
+    """Wraps a camera_interface.Camera so every failed command raises CameradError."""
+
+    def __init__(self, camera: Any) -> None:
+        self.camera = camera
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self.camera, name)
+        if not callable(attribute):
+            return attribute
+
+        @functools.wraps(attribute)
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return attribute(*args, **kwargs)
+            except CameradError:
+                raise
+            except RuntimeError as exc:
+                raise CameradError(str(exc), getattr(exc, "command", name),
+                                   getattr(exc, "messages", ())) from exc
+
+        return call
 
 
 @dataclass(frozen=True)
@@ -31,6 +74,8 @@ class OutputStatus:
     frames_written: int
     frames_dropped: int
     last_written: str
+    # A failure that reached no command, such as a FITS write after expose returned
+    last_error: str = ""
 
 
 # Imported on demand because the extension is optional and its name varies
@@ -38,13 +83,22 @@ class OutputStatus:
 def _load_module(name: str) -> Any:
     """Import a camera_interface build, or explain how to install it."""
     try:
-        return importlib.import_module(name)
+        module = importlib.import_module(name)
     except ImportError as exc:
         raise ModuleNotAvailable(
             f"{name} is not importable. Install it into this environment from "
             "a camera-interface checkout: pip install <camera-interface> "
             "--config-settings=cmake.define.INSTRUMENT=<instrument>"
         ) from exc
+    # Builds older than the warning handler only log warnings to camerad's own file
+    if hasattr(module, "set_warning_handler"):
+        module.set_warning_handler(_log_warning)
+    return module
+
+
+def _log_warning(function: str, message: str) -> None:
+    """Log a WARNING camerad logged, so it follows the caller's logging setup."""
+    logger.warning("%s: %s", function, message)
 
 
 def instrument_name(module_name: str = DEFAULT_MODULE_NAME) -> str:
@@ -101,7 +155,7 @@ class Camerad:
     MODULE_NAME = DEFAULT_MODULE_NAME
 
     def __init__(self, camera: Any) -> None:
-        self._camera = camera
+        self._camera = _RaisingCameradError(camera)
 
     @classmethod
     def from_config(cls, config_path: str,
@@ -118,7 +172,7 @@ class Camerad:
     @property
     def camera(self) -> Any:
         """Return the underlying camera_interface.Camera."""
-        return self._camera
+        return self._camera.camera
 
     ### lifecycle
 
@@ -198,7 +252,8 @@ class Camerad:
         return [OutputStatus(name=entry["name"],
                              frames_written=entry["frames_written"],
                              frames_dropped=entry["frames_dropped"],
-                             last_written=entry["last_written"])
+                             last_written=entry["last_written"],
+                             last_error=entry.get("last_error", ""))
                 for entry in self._camera.output_status()]
 
     ### escape hatches
@@ -269,7 +324,7 @@ class Camerad:
 
         Keys containing a slash, such as ``MOD9/LVHC_V1``, need the mapping
         form. Each affected module or subsystem is applied once, and an
-        unknown key rejects the whole batch with ``RuntimeError``. Values last
+        unknown key rejects the whole batch with :class:`CameradError`. Values last
         until the next :meth:`load`.
         """
         merged = {**(values or {}), **keyword_values}
